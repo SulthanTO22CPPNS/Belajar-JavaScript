@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Visualisasi Digital Twin - Tugas Akhir</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    
+    <style>
+        :root {
+            --bg-color: #1e1e1e;
+            --panel-bg: rgba(30, 30, 30, 0.85);
+            --text-color: #ffffff;
+            --accent-color: #00d2ff;
+            --border-color: #444;
+        }
+
+        /* Mode Terang (Light Mode Variables) */
+        body.light-mode {
+            --bg-color: #f0f2f5;
+            --panel-bg: rgba(255, 255, 255, 0.9);
+            --text-color: #333333;
+            --accent-color: #007bff;
+            --border-color: #ccc;
+        }
+
+        body { 
+            margin: 0; 
+            overflow: hidden; 
+            background-color: var(--bg-color); 
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            color: var(--text-color);
+            transition: background-color 0.3s ease;
+        }
+
+        /* --- UI PANEL --- */
+        #ui-panel {
+            position: absolute;
+            top: 20px; left: 20px;
+            width: 280px;
+            padding: 20px;
+            background: var(--panel-bg);
+            border-left: 4px solid var(--accent-color);
+            border-radius: 8px;
+            backdrop-filter: blur(8px);
+            z-index: 10;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.2);
+            transition: all 0.3s ease;
+        }
+
+        /* Header Panel dengan Tombol Tema */
+        .panel-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 10px;
+        }
+
+        h2 { margin: 0; font-size: 18px; text-transform: uppercase; letter-spacing: 1px; }
+        
+        /* Tombol Toggle Theme */
+        .theme-btn {
+            background: none; border: none; cursor: pointer;
+            color: var(--text-color); font-size: 18px;
+            transition: transform 0.2s;
+        }
+        .theme-btn:hover { transform: scale(1.1); color: var(--accent-color); }
+
+        .btn-control {
+            width: 100%; padding: 12px; margin: 8px 0;
+            border: none; border-radius: 4px; cursor: pointer;
+            font-weight: bold; color: white; display: flex; gap: 10px; justify-content: center;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.2);
+        }
+        .btn-start { background: linear-gradient(45deg, #11998e, #38ef7d); }
+        .btn-start:hover { filter: brightness(1.1); }
+        .btn-stop { background: linear-gradient(45deg, #cb2d3e, #ef473a); }
+        .btn-stop:hover { filter: brightness(1.1); }
+
+        .slider-group { 
+            margin: 20px 0; 
+            background: rgba(128, 128, 128, 0.1); 
+            padding: 10px; border-radius: 5px; 
+        }
+        input[type=range] { width: 100%; accent-color: var(--accent-color); }
+        
+        /* Indikator Status UI (Lampu LED Kecil) */
+        .status-container {
+            display: flex; align-items: center; justify-content: space-between;
+            font-size: 12px; margin-top: 15px; color: var(--text-color); opacity: 0.8;
+        }
+        .led-indicator {
+            width: 12px; height: 12px;
+            background-color: #555; /* Default Mati */
+            border-radius: 50%;
+            box-shadow: inset 0 0 2px rgba(0,0,0,0.5);
+            transition: background-color 0.3s, box-shadow 0.3s;
+        }
+        .led-on { background-color: #38ef7d; box-shadow: 0 0 8px #38ef7d; }
+        .led-off { background-color: #ef473a; }
+
+        /* QoS Stats */
+        .qos-panel {
+            margin-top: 15px; border-top: 1px solid var(--border-color); 
+            padding-top: 10px; font-size: 12px; color: var(--text-color); opacity: 0.8;
+        }
+
+        #loading {
+            position: absolute; top: 50%; left: 50%;
+            transform: translate(-50%, -50%);
+            color: var(--text-color); font-size: 1.2em;
+            background: rgba(0,0,0,0.5); padding: 20px; border-radius: 10px;
+        }
+        #info-footer {
+            position: absolute; bottom: 10px; width: 100%;
+            text-align: center; color: #888; font-size: 12px; pointer-events: none;
+        }
+    </style>
+    
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+                "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+            }
+        }
+    </script>
+</head>
+<body class="dark-mode">
+
+    <div id="ui-panel">
+        <div class="panel-header">
+            <div>
+                <h2>Control Panel</h2>
+                <span style="font-size: 12px; opacity: 0.7;">Remote VFD System</span>
+            </div>
+            <button class="theme-btn" onclick="toggleTheme()" title="Ganti Tema">
+                <i class="fas fa-adjust"></i>
+            </button>
+        </div>
+        
+        <hr style="border: 0; border-top: 1px solid var(--border-color);">
+
+        <button class="btn-control btn-start" onclick="kirimLogika('START')">
+            <span>&#9658;</span> START MOTOR
+        </button>
+
+        <button class="btn-control btn-stop" onclick="kirimLogika('STOP')">
+            <span>&#9724;</span> STOP MOTOR
+        </button>
+
+        <div class="slider-group">
+            <label style="font-size:12px">Frequency Setpoint (Hz)</label>
+            <input type="range" min="0" max="50" value="0" id="freqInput" oninput="updateFreq(this.value)">
+            <div style="text-align:right; font-weight:bold; color:var(--accent-color); margin-top:5px;">
+                <span id="freqLabel">0</span> Hz
+            </div>
+        </div>
+
+        <div class="status-container">
+            <span>Machine Status:</span>
+            <div style="display: flex; align-items: center; gap: 8px;">
+                <span id="statusText" style="font-weight: bold;">STOPPED</span>
+                <div id="uiLed" class="led-indicator"></div>
+            </div>
+        </div>
+
+        <div class="qos-panel">
+            <strong>Network QoS:</strong>
+            <div style="display:flex; justify-content:space-between; margin-top:5px;">
+                <span>Latency:</span>
+                <span id="latencyVal" style="color:var(--accent-color); font-weight:bold;">0 ms</span>
+            </div>
+            <div style="display:flex; justify-content:space-between;">
+                <span>Jitter:</span>
+                <span id="jitterVal" style="color:#ffcc00; font-weight:bold;">0 ms</span>
+            </div>
+        </div>
+        
+        <br>
+        <button class="btn-control" style="background:#555; font-size:12px" onclick="location.href='index.html'">
+            &larr; KEMBALI
+        </button>
+    </div>
+
+    <div id="loading">Sedang memuat aset 3D...</div>
+    <div id="info-footer">Klik kiri: Putar | Klik kanan: Geser | Scroll: Zoom</div>
+
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+        import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+        let scene, camera, renderer, controls, gridHelper;
+        let motor3D, vfd3D, encoder3D, plc3D;
+        let isRunning = false;
+        let speed = 0;
+
+        // --- SETUP AWAL ---
+        function init() {
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x1e1e1e); // Default Dark
+            scene.fog = new THREE.Fog(0x1e1e1e, 10, 60);
+
+            camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 1000);
+            camera.position.set(0, 5, 14);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.shadowMap.enabled = true;
+            document.body.appendChild(renderer.domElement);
+
+            controls = new OrbitControls(camera, renderer.domElement);
+            controls.enableDamping = true;
+
+            // Pencahayaan
+            const ambientLight = new THREE.AmbientLight(0xffffff, 0.8);
+            scene.add(ambientLight);
+            const dirLight = new THREE.DirectionalLight(0xffffff, 2);
+            dirLight.position.set(5, 10, 7);
+            scene.add(dirLight);
+
+            // Lantai Grid (Supaya tidak melayang)
+            gridHelper = new THREE.GridHelper(40, 40, 0x444444, 0x222222);
+            gridHelper.position.y = -4; // Taruh di bawah kaki mesin
+            scene.add(gridHelper);
+
+            loadAllModels();
+            pasangWiring();
+            animate();
+        }
+
+        // --- LOADER MODELS ---
+        function loadAllModels() {
+            buatPanelBox();
+            const loader = new GLTFLoader();
+
+            // A. PLC
+            loader.load('./Assets/plc.glb', (gltf) => {
+                const rawPLC = gltf.scene;
+                plc3D = setupModel(rawPLC, 3, 2, -1, 0); 
+                tambahLampuIndikator(plc3D); // Lampu indikator 3D
+            });
+
+            // B. VFD
+            loader.load('./Assets/vfd.glb', (gltf) => {
+                vfd3D = setupModel(gltf.scene, 2.5, -2, 0, 0); 
+            });
+
+            // C. MOTOR
+            loader.load('./Assets/motor.glb', (gltf) => {
+                motor3D = setupModel(gltf.scene, 3, 10, -2, 0); 
+            });
+
+            // D. ENCODER
+            loader.load('./Assets/encoder.glb', (gltf) => {
+                encoder3D = setupModel(gltf.scene, 1.5, 13.5, -2, 0);
+            });
+
+            document.getElementById('loading').style.display = 'none';
+        }
+
+        // --- FUNGSI WRAPPER SETUP ---
+        function setupModel(model, targetSize, x, y, z) {
+            const box = new THREE.Box3().setFromObject(model);
+            const size = box.getSize(new THREE.Vector3());
+            const center = box.getCenter(new THREE.Vector3());
+
+            const maxDim = Math.max(size.x, size.y, size.z);
+            let scale = 1;
+            if (maxDim > 0) scale = targetSize / maxDim;
+            model.scale.set(scale, scale, scale);
+
+            const wrapper = new THREE.Group();
+            scene.add(wrapper);
+            wrapper.add(model);
+
+            model.position.x = -center.x * scale;
+            model.position.y = -center.y * scale;
+            model.position.z = -center.z * scale;
+
+            wrapper.position.set(x, y, z);
+            return wrapper; 
+        }
+
+        // --- LAMPU INDIKATOR 3D (DIPERBAIKI) ---
+        let lampuIndikator;
+        function tambahLampuIndikator(parent) {
+            // Ukuran diperbesar sedikit (0.15) dan warna merah saat mati
+            const geometry = new THREE.SphereGeometry(0.15, 16, 16);
+            const material = new THREE.MeshStandardMaterial({ 
+                color: 0x550000, // Merah gelap (Mati)
+                emissive: 0x000000 
+            });
+            lampuIndikator = new THREE.Mesh(geometry, material);
+            
+            // POSISI DIGESER MAJU (Z = 1.0) AGAR TIDAK TERTELAN BODI PLC
+            // X geser kiri dikit, Y geser atas dikit
+            lampuIndikator.position.set(-0.6, 0.6, 1.0); 
+            
+            parent.add(lampuIndikator);
+        }
+
+        // --- ANIMASI LOOP ---
+        function animate() {
+            requestAnimationFrame(animate);
+            controls.update();
+
+            if (isRunning) {
+                // Rotasi
+                if (motor3D) motor3D.rotation.x += speed * 0.1; 
+                if (encoder3D) encoder3D.rotation.z += speed * 0.1; 
+
+                // Nyalakan Lampu 3D (Hijau Terang)
+                if (lampuIndikator) {
+                    lampuIndikator.material.color.setHex(0x00ff00);
+                    lampuIndikator.material.emissive.setHex(0x00ff00);
+                    lampuIndikator.material.emissiveIntensity = 2; // Efek Glow
+                }
+            } else {
+                // Matikan Lampu 3D (Merah Redup)
+                if (lampuIndikator) {
+                    lampuIndikator.material.color.setHex(0x550000);
+                    lampuIndikator.material.emissive.setHex(0x000000);
+                }
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        // --- WINDOW EVENTS ---
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        init();
+
+        // --- LOGIKA UI & INTERAKSI ---
+        window.kirimLogika = function(cmd) {
+            console.log("CMD: " + cmd);
+            const statusText = document.getElementById('statusText');
+            const uiLed = document.getElementById('uiLed');
+
+            if (cmd === 'START') {
+                isRunning = true;
+                statusText.innerText = "RUNNING";
+                statusText.style.color = "#38ef7d";
+                // Nyalakan LED UI
+                uiLed.classList.remove('led-off');
+                uiLed.classList.add('led-on');
+            } else {
+                isRunning = false;
+                statusText.innerText = "STOPPED";
+                statusText.style.color = "#ef473a";
+                // Matikan LED UI
+                uiLed.classList.remove('led-on');
+                uiLed.classList.add('led-off');
+            }
+        };
+
+        window.updateFreq = function(val) {
+            document.getElementById('freqLabel').innerText = val;
+            speed = val / 50;
+        };
+
+        // --- FITUR LIGHT / DARK MODE ---
+        window.toggleTheme = function() {
+            const body = document.body;
+            body.classList.toggle('light-mode');
+            
+            // Ubah juga background 3D Scene agar sinkron
+            if (body.classList.contains('light-mode')) {
+                scene.background = new THREE.Color(0xf0f2f5);
+                scene.fog = new THREE.Fog(0xf0f2f5, 10, 60);
+            } else {
+                scene.background = new THREE.Color(0x1e1e1e);
+                scene.fog = new THREE.Fog(0x1e1e1e, 10, 60);
+            }
+        };
+
+        // --- FUNGSI PELENGKAP (BOX & KABEL) ---
+        function buatPanelBox() {
+            const geometry = new THREE.BoxGeometry(10, 8, 4);
+            const material = new THREE.MeshPhysicalMaterial({
+                color: 0x2c3e50, metalness: 0.5, roughness: 0.1,
+                transparent: true, opacity: 0.3, side: THREE.DoubleSide
+            });
+            const panelBox = new THREE.Mesh(geometry, material);
+            scene.add(panelBox);
+
+            const edges = new THREE.EdgesGeometry(geometry);
+            const line = new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color: 0x00d2ff }));
+            panelBox.add(line);
+        }
+
+        function bikinKabel(titikPoin, warna, tebal) {
+            const curve = new THREE.CatmullRomCurve3(titikPoin);
+            const geometry = new THREE.TubeGeometry(curve, 64, tebal, 8, false);
+            const material = new THREE.MeshStandardMaterial({ color: warna, roughness: 0.4, metalness: 0.1 });
+            const kabel = new THREE.Mesh(geometry, material);
+            scene.add(kabel);
+        }
+
+        function pasangWiring() {
+            // Power
+            bikinKabel([new THREE.Vector3(-2,-1,0), new THREE.Vector3(-2,-3.8,0), new THREE.Vector3(10,-3.8,0), new THREE.Vector3(10,-2,0)], 0x111111, 0.15);
+            // Encoder
+            bikinKabel([new THREE.Vector3(13.5,-2.5,0), new THREE.Vector3(13.5,-3.9,-1), new THREE.Vector3(2,-3.9,-1), new THREE.Vector3(2,-1.5,-0.5), new THREE.Vector3(2,-1,0)], 0x888888, 0.05);
+            // Kontrol
+            bikinKabel([new THREE.Vector3(1.5,-0.5,0), new THREE.Vector3(0,-2,0.5), new THREE.Vector3(-1.5,-0.5,0)], 0x0000ff, 0.08);
+        }
+
+        // --- QOS SIMULATION ---
+        let lastLatency = 0;
+        setInterval(() => {
+            const currentLatency = Math.floor(Math.random() * 60) + 20;
+            const jitter = Math.abs(currentLatency - lastLatency);
+            lastLatency = currentLatency;
+
+            document.getElementById('latencyVal').innerText = currentLatency + " ms";
+            document.getElementById('jitterVal').innerText = jitter + " ms";
+            
+            const latEl = document.getElementById('latencyVal');
+            latEl.style.color = currentLatency > 100 ? "#ef473a" : "var(--accent-color)";
+        }, 1000);
+    </script>
+</body>
+</html>
